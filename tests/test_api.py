@@ -8,6 +8,7 @@ from app.api.main import app
 from tests.test_graph_routing import MEMBER_ANSWER, POLICY_ANSWER
 
 ROUTE_POLICY = {"intent": "policy", "service": None, "reason": ""}
+SUPERVISOR = {"X-User-Id": "lead.nurse", "X-User-Role": "supervisor"}
 
 
 @pytest.fixture
@@ -57,13 +58,13 @@ def test_member_question_pending_then_approved(client, wire_graph):
     body = client.post("/ask", json={"question": "Does member M1002 need prior auth for an MRI?"}).json()
     assert body["status"] == "pending_approval"
     assert "M1002" in body["answer"]["answer"]  # un-masked for the authorized reviewer
-    assert client.get("/pending").json()[0]["thread_id"] == body["thread_id"]
+    assert client.get("/pending", headers=SUPERVISOR).json()[0]["thread_id"] == body["thread_id"]
 
     done = client.post("/approve", json={"thread_id": body["thread_id"], "approved": True,
-                                         "reviewer": "Supervisor"}).json()
+                                         "reviewer": "Supervisor"}, headers=SUPERVISOR).json()
     assert done["status"] == "completed" and done["reviewer"] == "Supervisor"
     assert client.post("/approve", json={"thread_id": body["thread_id"], "approved": True,
-                                         "reviewer": "x"}).status_code == 404
+                                         "reviewer": "x"}, headers=SUPERVISOR).status_code == 404
 
 
 def test_validation_error_on_bad_member_id(client):
@@ -80,7 +81,8 @@ def test_rejection_via_api(client, wire_graph):
     wire_graph({"intent": "member", "service": "mri", "reason": ""}, MEMBER_ANSWER)
     body = client.post("/ask", json={"question": "Does member M1002 need prior auth for an MRI?"}).json()
     done = client.post("/approve", json={"thread_id": body["thread_id"], "approved": False,
-                                         "reviewer": "Supervisor", "note": "check plan year"}).json()
+                                         "reviewer": "Supervisor", "note": "check plan year"},
+                       headers=SUPERVISOR).json()
     assert "did not approve" in done["answer"]["answer"]
 
 
