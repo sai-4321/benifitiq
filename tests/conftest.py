@@ -23,6 +23,8 @@ os.environ.update({
     "CACHE_DIR": str(_TMP / "cache"),
     "BLUEBUTTON_TOKEN_DIR": str(_TMP / "bluebutton"),   # never pick up a developer's real sandbox tokens
     "INJECTION_LLM_CHECK": "false",
+    "AUDIT_DIR": str(_TMP / "audit"),
+    "BENEFITIQ_ALLOWED_TOOLS": "*",   # MCP server tools called directly in tests (the client sets its own list)
     "HITL_CONFIDENCE_THRESHOLD": "0.6",
 })
 

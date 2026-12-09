@@ -16,6 +16,8 @@ class AgentState(TypedDict, total=False):
     member_id: str | None
     history: str               # trimmed, masked conversation history ("" for a first question)
     original_question: str     # the question exactly as asked (masked)
+    role: str                  # caller's role (BIQ-23)
+    allowed_tools: list[str]   # MCP tools this role may use; missing = all (scripts/tests)
 
     # ---- router ----
     intent: str  # policy | member | both | out_of_scope

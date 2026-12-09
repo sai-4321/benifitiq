@@ -41,7 +41,7 @@ def test_claims_query(question, expected):
 
 
 def lookup_with(claims):
-    def fake(member_id, service=None, timeout=30.0, claims_args=None):
+    def fake(member_id, service=None, timeout=30.0, claims_args=None, allowed_tools=None):
         fake.args = claims_args
         return {"member": {"member_id": member_id, "plan_id": "PLN-001", "plan_name": "Demo Silver PPO",
                            "status": "active"},

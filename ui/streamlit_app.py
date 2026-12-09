@@ -11,6 +11,7 @@ import requests
 import streamlit as st
 
 API_URL = os.environ.get("API_URL", "http://localhost:8000").rstrip("/")
+ROLES = ["viewer", "care_agent", "care_manager", "supervisor", "auditor"]
 TIMEOUT = 180
 
 SAMPLES = [
@@ -27,13 +28,17 @@ st.set_page_config(page_title="BenefitIQ", page_icon="🩺", layout="wide")
 st.session_state.setdefault("result", None)
 st.session_state.setdefault("question", "")
 st.session_state.setdefault("member_id", "")
+st.session_state.setdefault("role", "supervisor")    # demo default: can ask, see claims and approve
+st.session_state.setdefault("user_id", "demo.user")
 st.session_state.setdefault("session_id", None)   # conversation memory lives on the server, keyed by this id
 st.session_state.setdefault("conversation", [])   # (question, answer) pairs shown on screen
 
 
 def call_api(method: str, path: str, **kwargs):
+    # Demo identity headers. A real front end sends an SSO token and the API reads the role from its claims.
+    headers = {"X-User-Id": st.session_state.user_id or "demo.user", "X-User-Role": st.session_state.role}
     try:
-        r = requests.request(method, f"{API_URL}{path}", timeout=TIMEOUT, **kwargs)
+        r = requests.request(method, f"{API_URL}{path}", timeout=TIMEOUT, headers=headers, **kwargs)
         r.raise_for_status()
         return r.json(), None
     except requests.ConnectionError:
@@ -47,6 +52,11 @@ def call_api(method: str, path: str, **kwargs):
 
 # ---------------- sidebar ----------------
 with st.sidebar:
+    st.header("Signed in as (demo)")
+    st.selectbox("Role", ROLES, key="role",
+                 help="viewer: policy only - care_agent: + member plan tools - care_manager: + claims history - "
+                      "supervisor: + approve answers - auditor: audit log only")
+    st.text_input("User ID", key="user_id")
     st.header("System status")
     health, err = call_api("GET", "/health")
     if err:
@@ -213,3 +223,20 @@ def render(res: dict) -> None:
 
 if st.session_state.result:
     render(st.session_state.result)
+
+
+if st.session_state.role == "auditor":
+    st.divider()
+    st.subheader("🔎 Audit log")
+    trail, err = call_api("GET", "/audit", params={"limit": 30})
+    if err:
+        st.error(err)
+    elif trail:
+        ok = trail["integrity"]["ok"]
+        if ok:
+            st.success(f"Hash chain intact ({trail['integrity']['entries']} entries)")
+        else:
+            st.error(f"Hash chain BROKEN at entry {trail['integrity']['first_bad_seq']}")
+        st.dataframe([{k: e.get(k) for k in ("seq", "event", "user", "role", "member_ref", "status", "route",
+                                             "tools", "denied", "action")} for e in reversed(trail["entries"])],
+                     use_container_width=True)

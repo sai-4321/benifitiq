@@ -17,7 +17,7 @@ import re
 from langgraph.types import interrupt
 
 from app.agents.claims_intent import claims_query
-from app.agents.mcp_client import ToolCallError, run_member_lookup
+from app.agents.mcp_client import ToolAccessDenied, ToolCallError, run_member_lookup
 from app.agents.prompts import CONTEXTUALIZE_SYSTEM, ROUTER_SYSTEM, SUMMARIZER_SYSTEM
 from app.agents.state import AgentState
 from app.config import get_settings
@@ -125,8 +125,17 @@ def lookup_node(state: AgentState) -> dict:
         claims_args = None
         if wants_claims:
             claims_args = {"months": months, **({"service": claims_service} if claims_service else {})}
-        results = run_member_lookup(member_id, state.get("service"), claims_args=claims_args)
-        return {"tool_results": results, "tool_error": None, "trace": ["lookup"]}
+        allowed = state.get("allowed_tools")
+        results = run_member_lookup(member_id, state.get("service"), claims_args=claims_args,
+                                    allowed_tools=frozenset(allowed) if allowed is not None else None)
+        denied = [f"access_denied: {c['tool']}" for c in results.get("tool_calls", [])
+                  if c.get("error") == "not_permitted"]
+        return {"tool_results": results, "tool_error": None, "errors": denied, "trace": ["lookup"]}
+    except ToolAccessDenied as exc:
+        log.info("Lookup denied by role: %s", exc.tool)
+        return {"tool_results": None, "tool_error": f"The caller's role ({state.get('role', 'unknown')}) is not "
+                "allowed to view member plan data. Answer only the general policy part, and say a care agent "
+                "can look up the member's plan.", "errors": [f"access_denied: {exc.tool}"], "trace": ["lookup"]}
     except ToolCallError as exc:
         log.warning("Lookup failed: %s", exc)
         return {"tool_results": None, "tool_error": str(exc)[:300], "errors": [f"lookup_error: {exc}"[:200]],
@@ -166,7 +175,10 @@ def _format_member_data(state: AgentState) -> str:
         else:
             view["TOOL:get_claims_summary"] = {"available": False, "note": (
                 "This member has not connected Medicare claims (Blue Button), so claims history is unavailable."
-                if claims.get("reason") == "not_connected" else "Medicare claims history is temporarily unavailable.")}
+                if claims.get("reason") == "not_connected"
+                else "The caller's role is not allowed to view claims history (care managers can)."
+                if claims.get("reason") == "not_permitted"
+                else "Medicare claims history is temporarily unavailable.")}
     return json.dumps(view, indent=2)
 
 

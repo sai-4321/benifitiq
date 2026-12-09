@@ -15,6 +15,7 @@ data/chroma/*
 data/cache/*
 data/bluebutton/*
 data/feedback/*
+data/audit/*
 !data/**/.gitkeep
 
 # Eval outputs

@@ -129,6 +129,28 @@ Blocks are explainable (rule names are returned and logged; the attack text neve
 both directions: every attack is blocked, and look-alike normal questions ("Can a plan ignore a prior
 authorization request?") are not.
 
+## Guardrails: role-based access and audit log
+
+Each request carries a role (`X-User-Role`, default `DEFAULT_ROLE`) and a user (`X-User-Id`):
+
+| Role | Member plan tools | Claims history | Approve answers | Read audit log |
+|---|---|---|---|---|
+| viewer | - | - | - | - |
+| care_agent | yes | - | - | - |
+| care_manager | yes | yes | - | - |
+| supervisor | yes | yes | yes | - |
+| auditor | - | - | - | yes |
+
+Policy questions are open to everyone. Tool access is enforced **twice**: the lookup agent only calls tools the
+role allows, and the MCP server process for that request is started with `BENEFITIQ_ALLOWED_TOOLS` and refuses
+anything else (unset = no tools, default deny). `/approve` and `/pending` need `supervisor`; `/audit` needs
+`auditor`. Denials return 403 and are audited.
+
+The **audit log** (`data/audit/audit.jsonl`) records who asked, which member (as a salted hash, never the raw ID),
+which tools ran, what was denied, approvals and feedback - no question text. Each entry stores the previous
+entry's hash, so editing or deleting a line breaks the chain; `GET /audit` reports `integrity.ok` and the first
+broken entry. The headers are a demo stand-in: production reads the role from verified SSO / Cognito claims.
+
 ## Retrieval (hybrid RAG)
 
 ```powershell
@@ -315,6 +337,8 @@ member questions use synthetic data. Treat these as regression baselines, not pr
 | In-memory LangGraph checkpointer and pending store | Postgres checkpointer on Amazon RDS / Aurora |
 | `.env` + Bedrock API key | AWS Secrets Manager + IAM role on the task (no long-term keys) |
 | Regex PII masking + regex injection rules | Amazon Comprehend Medical `DetectPHI` + Amazon Bedrock Guardrails |
+| Role headers + JSONL hash-chained audit log | Cognito / SSO JWT claims + CloudWatch Logs / S3 Object Lock, CloudTrail |
+| Feedback JSONL | DynamoDB or S3 + Athena, plus LangSmith feedback on each trace |
 | LangSmith | LangSmith plus CloudWatch metrics and Bedrock model-invocation logging |
 | docker-compose | ECS / EKS, image in Amazon ECR, deployed by the CI/CD pipeline |
 | Synthetic data | Real PHI only on HIPAA-eligible services under a signed AWS BAA |
@@ -332,7 +356,8 @@ a branch (`feature/BIQ-n-...`), small Conventional Commits, a pull request with 
 - Regex PHI masking only catches names after cue words and doesn't detect addresses (production: Comprehend Medical).
 - Pending human reviews, the LangGraph checkpointer and chat sessions are in memory - a restart loses them
   (production: Postgres for the checkpointer, Redis / DynamoDB with TTL for sessions).
-- No authentication on the API; reviewer names are self-reported (production: Cognito / SSO and audit logging).
+- Roles come from request headers, not real authentication (production: verified Cognito / SSO JWT claims).
+- Audit writes are best-effort (a failed write is logged, the request continues); a stricter system fails closed.
 - Medicare.gov links always serve the newest edition; `data/raw/manifest.json` records which one an index was built from.
 - Plan values and members are invented for the demo and don't describe any real insurer.
 

@@ -18,6 +18,7 @@ from mcp.client.stdio import stdio_client
 
 from app.config import PROJECT_ROOT, get_settings
 from app.core.logging_config import get_logger
+from app.guardrails.access import ALL_TOOLS, ALLOWED_TOOLS_ENV
 
 log = get_logger(__name__)
 
@@ -26,9 +27,18 @@ class ToolCallError(RuntimeError):
     pass
 
 
-def _server_params() -> StdioServerParameters:
+class ToolAccessDenied(ToolCallError):
+    """The caller's role may not use a tool this lookup needs."""
+
+    def __init__(self, tool: str):
+        super().__init__(f"access denied: {tool}")
+        self.tool = tool
+
+
+def _server_params(allowed: frozenset[str]) -> StdioServerParameters:
     env = dict(os.environ)
     env["MEMBER_DB_PATH"] = str(get_settings().member_db)  # absolute path for the child process
+    env[ALLOWED_TOOLS_ENV] = ",".join(sorted(allowed))     # the server refuses every other tool
     env["PYTHONPATH"] = str(PROJECT_ROOT)
     return StdioServerParameters(command=sys.executable, args=["-m", "app.mcp_server.server"], env=env,
                                  cwd=str(PROJECT_ROOT))
@@ -48,9 +58,13 @@ def _parse_result(name: str, result) -> dict:
     raise ToolCallError(f"{name} returned no content")
 
 
-async def _lookup(member_id: str, service: str | None, claims_args: dict | None = None) -> dict:
+async def _lookup(member_id: str, service: str | None, claims_args: dict | None = None,
+                  allowed: frozenset[str] = frozenset(ALL_TOOLS)) -> dict:
     calls: list[dict] = []
-    async with stdio_client(_server_params()) as (read, write):
+    for needed in ("get_member_plan", "get_plan_benefits"):
+        if needed not in allowed:
+            raise ToolAccessDenied(needed)  # fail before starting the server: this role sees no member data
+    async with stdio_client(_server_params(allowed)) as (read, write):
         async with ClientSession(read, write) as session:
             await session.initialize()
 
@@ -62,10 +76,13 @@ async def _lookup(member_id: str, service: str | None, claims_args: dict | None 
             member = await call("get_member_plan", {"member_id": member_id})
             benefits = await call("get_plan_benefits", {"plan_id": member["plan_id"]})
             prior_auth = None
-            if service:
+            if service and "check_prior_auth" in allowed:
                 prior_auth = await call("check_prior_auth", {"plan_id": member["plan_id"], "service": service})
             claims = None
-            if claims_args is not None:
+            if claims_args is not None and "get_claims_summary" not in allowed:
+                claims = {"available": False, "reason": "not_permitted"}
+                calls.append({"tool": "get_claims_summary", "args": claims_args, "error": "not_permitted"})
+            elif claims_args is not None:
                 # Claims are optional context: a member who hasn't connected Blue Button (or a sandbox outage)
                 # must not fail the plan lookup. The reason is kept generic - no ids reach the prompt.
                 try:
@@ -90,10 +107,12 @@ def _run_sync(coro):
 
 @traceable(name="mcp_member_lookup", run_type="tool")
 def run_member_lookup(member_id: str, service: str | None = None, timeout: float = 30.0,
-                      claims_args: dict | None = None) -> dict:
-    """Sync entry point used by the LangGraph lookup node. claims_args (service/months) adds Blue Button claims."""
+                      claims_args: dict | None = None, allowed_tools: frozenset[str] | None = None) -> dict:
+    """Sync entry point used by the LangGraph lookup node. claims_args (service/months) adds Blue Button claims.
+    allowed_tools = the caller's role permissions (None = all tools, for scripts and tests)."""
+    allowed = frozenset(ALL_TOOLS) if allowed_tools is None else frozenset(allowed_tools)
     try:
-        return _run_sync(asyncio.wait_for(_lookup(member_id, service, claims_args), timeout=timeout))
+        return _run_sync(asyncio.wait_for(_lookup(member_id, service, claims_args, allowed), timeout=timeout))
     except ToolCallError:
         raise
     except Exception as exc:  # noqa: BLE001
