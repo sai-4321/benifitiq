@@ -23,6 +23,7 @@ from app.config import get_settings
 from app.core.logging_config import get_logger
 from app.core.structured_output import StructuredOutputError, invoke_structured
 from app.llm_factory import get_llm
+from app.rag.filters import infer_categories
 from app.rag.hybrid_retriever import get_retriever
 from app.schemas import AnswerJSON, Citation, RouteDecision
 
@@ -77,12 +78,15 @@ def router_node(state: AgentState) -> dict:
 
 # ------------------------------------------------------------------ retriever
 def retriever_node(state: AgentState) -> dict:
+    s = get_settings()
+    categories = infer_categories(state["question"], state.get("service")) if s.metadata_filtering else None
     try:
-        hits = get_retriever().retrieve(state["question"], top_k=get_settings().retrieval_top_k)
-        return {"retrieved": hits, "trace": ["retriever"]}
+        hits = get_retriever().retrieve(state["question"], top_k=s.retrieval_top_k, categories=categories)
+        return {"retrieved": hits, "doc_filter": categories, "trace": ["retriever"]}
     except Exception as exc:  # noqa: BLE001
         log.error("Retrieval failed: %s", exc)
-        return {"retrieved": [], "errors": [f"retrieval_error: {exc}"[:200]], "trace": ["retriever"]}
+        return {"retrieved": [], "doc_filter": categories, "errors": [f"retrieval_error: {exc}"[:200]],
+                "trace": ["retriever"]}
 
 
 # ------------------------------------------------------------------ lookup (MCP)
