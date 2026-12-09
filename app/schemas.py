@@ -103,7 +103,9 @@ class SourceRef(BaseModel):
     chunk_id: str
     source: str
     page: int
-    score: float
+    score: float  # RRF score from hybrid search
+    rerank_score: float | None = None  # set when a reranker re-scored this chunk
+    filter_match: bool = True  # False = added by backfill from outside the metadata filter
 
 
 class AskResponse(BaseModel):
@@ -116,6 +118,7 @@ class AskResponse(BaseModel):
     masked_question: str | None = None
     pii_found: dict[str, int] = Field(default_factory=dict)
     sources_considered: list[SourceRef] = Field(default_factory=list)
+    doc_filter: list[str] | None = None
     cached: bool = False
     latency_ms: int = 0
     input_tokens: int = 0
