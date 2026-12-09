@@ -17,12 +17,14 @@ from langsmith import traceable
 from app.agents.graph import get_graph
 from app.agents.prompts import PROMPT_VERSION
 from app.config import get_settings
+from app.core.audit import audit
 from app.core.cache import get_cache, make_key
 from app.core.feedback import RECENT, AnswerRecord, new_response_id
 from app.core.logging_config import get_logger
 from app.core.memory import Turn, build_history, ensure_placeholder, get_session_store, remap_to_session
 from app.core.tracing import redact_inputs, sum_usage
 from app.guardrails import check_injection, extract_member_id, mask_pii, unmask
+from app.guardrails.access import Principal, default_principal
 from app.guardrails.llm_classifier import claude_injection_classifier
 from app.llm_factory import active_provider_label
 from app.schemas import AnswerJSON, AskResponse, SourceRef
@@ -37,6 +39,7 @@ class PendingRun:
     pii_counts: dict[str, int]
     started: float
     created_at: float = field(default_factory=time.time)
+    member_id: str | None = None  # for the audit trail of the approval (hashed there, never logged raw)
 
 
 @dataclass
@@ -126,6 +129,16 @@ def _record(resp: AskResponse) -> None:
         METRICS.total_tokens += resp.input_tokens + resp.output_tokens
 
 
+def _audit_ask(principal: Principal, resp: AskResponse, member_id: str | None, state: dict | None = None) -> None:
+    """One audit event per question: who asked, which member (hashed), which tools ran, what was denied."""
+    state = state or {}
+    calls = (state.get("tool_results") or {}).get("tool_calls") or []
+    audit("ask", principal, member_id=member_id, status=resp.status, route=resp.intent,
+          tools=[c["tool"] for c in calls if not c.get("error")] or None,
+          denied=[e.split(": ", 1)[1] for e in state.get("errors") or [] if e.startswith("access_denied")] or None,
+          response_id=resp.response_id, thread_id=resp.thread_id, cached=resp.cached or None)
+
+
 def _remember(session, masked_question: str, state: dict, resp: AskResponse) -> None:
     """Store the turn (masked text only) so the next question in this session can be a follow-up."""
     raw = state.get("final") or state.get("draft") or {}
@@ -137,13 +150,16 @@ def _remember(session, masked_question: str, state: dict, resp: AskResponse) -> 
 
 @traceable(name="benefitiq_ask", run_type="chain", process_inputs=redact_inputs)
 def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, auto_approve: bool = False,
-        include_debug: bool = False, session_id: str | None = None) -> tuple[AskResponse, dict]:
+        include_debug: bool = False, session_id: str | None = None,
+        principal: Principal | None = None) -> tuple[AskResponse, dict]:
     """Returns (response, debug). debug holds raw state for the eval script; the API ignores it.
 
     session_id: pass the one returned by the previous answer to ask a follow-up; None starts a new session.
+    principal: who is asking (role decides which member tools may run); None = DEFAULT_ROLE.
     """
     s = get_settings()
     started = time.perf_counter()
+    principal = principal or default_principal()
 
     # 0. Session: a follow-up without a member ID reuses the member from earlier in the conversation.
     session = get_session_store().get_or_create(session_id)
@@ -161,7 +177,7 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
         masked.mapping = dict(session.mapping)
     history = build_history(session, s.memory_max_turns, s.memory_max_tokens)
     run = PendingRun(mapping=masked.mapping, masked_question=masked.text, pii_counts=masked.counts,
-                     started=started)
+                     started=started, member_id=member_id)
 
     # 2. Prompt-injection guard (rules always; Claude classifier if INJECTION_LLM_CHECK=true)
     inj = check_injection(masked.text, classifier=claude_injection_classifier if s.injection_llm_check else None)
@@ -172,7 +188,9 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
                            session_id=session.id)
         with _LOCK:
             METRICS.blocked += 1
-        return _finish(resp, masked.text), {"blocked_reasons": inj.reasons}
+        resp = _finish(resp, masked.text)
+        _audit_ask(principal, resp, member_id)
+        return resp, {"blocked_reasons": inj.reasons}
 
     # 3. Cache (only general policy answers are ever stored; never for follow-ups, which depend on history)
     key = make_key(masked.text, active_provider_label(), PROMPT_VERSION, s.retrieval_top_k,
@@ -188,14 +206,17 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
             with _LOCK:
                 METRICS.cache_hits += 1
             _remember(session, masked.text, {}, resp)
-            return _finish(resp, masked.text), {}
+            resp = _finish(resp, masked.text)
+            _audit_ask(principal, resp, member_id)
+            return resp, {}
 
     # 4. Run the multi-agent graph
     thread_id = str(uuid.uuid4())
     config = {"configurable": {"thread_id": thread_id}, "run_name": "benefitiq_graph"}
     graph = get_graph()
     try:
-        state = graph.invoke({"question": masked.text, "member_id": member_id, "history": history}, config)
+        state = graph.invoke({"question": masked.text, "member_id": member_id, "history": history,
+                              "role": principal.role, "allowed_tools": sorted(principal.tools)}, config)
         if state.get("__interrupt__") and auto_approve:
             state = graph.invoke(Command(resume={"approved": True, "reviewer": "auto-eval", "note": None}), config)
     except Exception as exc:  # noqa: BLE001 - never leak a stack trace to the user
@@ -204,7 +225,9 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
             METRICS.errors += 1
         resp = AskResponse(status="error", message=f"Something went wrong: {type(exc).__name__}. Please retry.",
                            latency_ms=int((time.perf_counter() - started) * 1000), session_id=session.id)
-        return _finish(resp, masked.text), {"exception": repr(exc)}
+        resp = _finish(resp, masked.text)
+        _audit_ask(principal, resp, member_id)
+        return resp, {"exception": repr(exc)}
 
     resp = _build_response(state, thread_id, run)
     rewritten = state.get("question") if state.get("question") != masked.text else None
@@ -216,12 +239,16 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
     elif cacheable and resp.intent in ("policy", "out_of_scope") and not state.get("errors"):
         get_cache().set(key, resp.model_dump(exclude={"session_id", "standalone_question"}))
     _remember(session, masked.text, state, resp)
+    resp = _finish(resp, masked.text, state)
+    _audit_ask(principal, resp, member_id, state)
     debug = {"state": state} if include_debug else {}
-    return _finish(resp, masked.text, state), debug
+    return resp, debug
 
 
 @traceable(name="benefitiq_approve", run_type="chain")
-def approve(thread_id: str, approved: bool, reviewer: str, note: str | None = None) -> AskResponse:
+def approve(thread_id: str, approved: bool, reviewer: str, note: str | None = None,
+            principal: Principal | None = None) -> AskResponse:
+    """Resume a paused run. The API checks the caller may approve (supervisor) before calling this."""
     run = PENDING.pop(thread_id, None)
     if run is None:
         raise KeyError(thread_id)
@@ -235,4 +262,7 @@ def approve(thread_id: str, approved: bool, reviewer: str, note: str | None = No
             METRICS.approvals += 1
         else:
             METRICS.rejections += 1
-    return _finish(_build_response(state, thread_id, run), run.masked_question, state, count=False)
+    resp = _finish(_build_response(state, thread_id, run), run.masked_question, state, count=False)
+    audit("approve" if approved else "reject", principal or default_principal(), member_id=run.member_id,
+          thread_id=thread_id, reviewer=reviewer, response_id=resp.response_id)
+    return resp

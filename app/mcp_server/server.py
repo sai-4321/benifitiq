@@ -1,5 +1,8 @@
 """MCP tool server: exposes 4 typed, read-only tools over the Model Context Protocol.
 
+Least privilege (BIQ-23): every tool checks the BENEFITIQ_ALLOWED_TOOLS allow-list this server process was
+started with (the agent sets it from the caller's role). Unset = no tools at all; "*" = all tools.
+
 Why MCP instead of letting the agent query the database?
 - The agent can only call these 4 tools - no free-form SQL, no other tables.
 - Every input has a typed schema (regex pattern / allowed values). Bad input is
@@ -16,6 +19,7 @@ import requests
 from mcp.server.fastmcp import FastMCP
 from pydantic import Field
 
+from app.guardrails.access import check_tool_allowed
 from app.integrations import bluebutton, claims
 from app.mcp_server import db
 from app.schemas import Service
@@ -37,6 +41,7 @@ def _http_session() -> requests.Session:
 @mcp.tool()
 def get_member_plan(member_id: MemberId) -> dict:
     """Return the member's plan ID, plan name, plan type, coverage start and status (active/inactive)."""
+    check_tool_allowed("get_member_plan")
     return db.get_member_plan(member_id)
 
 
@@ -44,12 +49,14 @@ def get_member_plan(member_id: MemberId) -> dict:
 def get_plan_benefits(plan_id: PlanId) -> dict:
     """Return cost-sharing for a plan: deductible, copays (PCP, specialist, ER, urgent care),
     out-of-pocket maximum, coinsurance percent and whether referrals are required."""
+    check_tool_allowed("get_plan_benefits")
     return db.get_plan_benefits(plan_id)
 
 
 @mcp.tool()
 def check_prior_auth(plan_id: PlanId, service: Service) -> dict:
     """Return whether a service needs prior authorization on a plan, with notes."""
+    check_tool_allowed("check_prior_auth")
     return db.check_prior_auth(plan_id, service)
 
 
@@ -58,6 +65,7 @@ def get_claims_summary(member_id: MemberId, service: ServiceText = None, months:
     """Return the member's recent Medicare claim lines from CMS Blue Button (synthetic sandbox data):
     service date, claim type, procedure/drug code and description only. Optionally filter by a service
     such as 'mammogram' or 'flu shot'. Fails with a clear message if the member hasn't connected Blue Button."""
+    check_tool_allowed("get_claims_summary")
     try:
         with _http_session() as session:
             return claims.get_claims_summary(session, member_id, service=service, months=months)

@@ -23,6 +23,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 EmbeddingProvider = Literal["bedrock", "fake"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
 RerankerName = Literal["none", "bedrock", "llm"]
+RoleName = Literal["viewer", "care_agent", "care_manager", "supervisor", "auditor"]  # see app/guardrails/access.py
 TITAN_V2_DIMENSIONS = (256, 512, 1024)
 
 
@@ -69,6 +70,10 @@ class Settings(BaseSettings):
     member_db_path: str = "data/synthetic/members.db"
     cache_dir: str = "data/cache"
     feedback_dir: str = "data/feedback"
+    # --- Access control + audit (BIQ-23) ---
+    default_role: RoleName = "care_agent"     # role used when a request sends no X-User-Role header
+    audit_dir: str = "data/audit"
+    audit_salt: SecretStr = SecretStr("")     # salt for hashing member IDs in the audit log; set a long random value
     cache_ttl_seconds: int = Field(default=86400, ge=0)
     retrieval_top_k: int = Field(default=5, ge=1, le=20)
     # --- Retrieval quality (BIQ-20) ---
@@ -138,6 +143,10 @@ class Settings(BaseSettings):
     @property
     def cache_path(self) -> Path:
         return self.resolve(self.cache_dir)
+
+    @property
+    def audit_path(self) -> Path:
+        return self.resolve(self.audit_dir)
 
     @property
     def feedback_path(self) -> Path:
