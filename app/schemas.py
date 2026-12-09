@@ -108,6 +108,12 @@ class ApproveRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class FeedbackRequest(BaseModel):
+    response_id: str = Field(pattern=r"^[a-f0-9]{32}$")
+    rating: Literal["up", "down"]
+    comment: str | None = Field(default=None, max_length=1000)
+
+
 class SourceRef(BaseModel):
     chunk_id: str
     source: str
@@ -119,6 +125,7 @@ class SourceRef(BaseModel):
 
 class AskResponse(BaseModel):
     status: Literal["completed", "pending_approval", "blocked", "error"]
+    response_id: str | None = None  # send with POST /feedback to rate this answer
     thread_id: str | None = None
     intent: Intent | None = None
     answer: AnswerJSON | None = None

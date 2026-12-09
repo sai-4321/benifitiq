@@ -18,6 +18,7 @@ from app.agents.graph import get_graph
 from app.agents.prompts import PROMPT_VERSION
 from app.config import get_settings
 from app.core.cache import get_cache, make_key
+from app.core.feedback import RECENT, AnswerRecord, new_response_id
 from app.core.logging_config import get_logger
 from app.core.memory import Turn, build_history, ensure_placeholder, get_session_store, remap_to_session
 from app.core.tracing import redact_inputs, sum_usage
@@ -102,6 +103,21 @@ def _build_response(state: dict, thread_id: str, run: PendingRun, *, cached: boo
     )
 
 
+def _finish(resp: AskResponse, masked_question: str, state: dict | None = None, *, count: bool = True) -> AskResponse:
+    """Give the answer a response_id and remember it (masked) so the user can rate it via POST /feedback."""
+    resp = resp.model_copy(update={"response_id": new_response_id()})
+    raw = (state or {}).get("final") or (state or {}).get("draft") or {}
+    text = raw.get("answer") or (resp.answer.answer if resp.answer else resp.message or "")
+    cited = [c.chunk_id for c in resp.answer.citations] if resp.answer else []
+    sources = [c.source for c in resp.answer.citations if c.page > 0] if resp.answer else []
+    RECENT.add(AnswerRecord(response_id=resp.response_id, question=masked_question, answer=mask_pii(text).text,
+                            status=resp.status, intent=resp.intent, cited=cited, sources=sources,
+                            cached=resp.cached))
+    if count:
+        _record(resp)
+    return resp
+
+
 def _record(resp: AskResponse) -> None:
     with _LOCK:
         METRICS.requests += 1
@@ -156,8 +172,7 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
                            session_id=session.id)
         with _LOCK:
             METRICS.blocked += 1
-        _record(resp)
-        return resp, {"blocked_reasons": inj.reasons}
+        return _finish(resp, masked.text), {"blocked_reasons": inj.reasons}
 
     # 3. Cache (only general policy answers are ever stored; never for follow-ups, which depend on history)
     key = make_key(masked.text, active_provider_label(), PROMPT_VERSION, s.retrieval_top_k,
@@ -173,8 +188,7 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
             with _LOCK:
                 METRICS.cache_hits += 1
             _remember(session, masked.text, {}, resp)
-            _record(resp)
-            return resp, {}
+            return _finish(resp, masked.text), {}
 
     # 4. Run the multi-agent graph
     thread_id = str(uuid.uuid4())
@@ -190,8 +204,7 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
             METRICS.errors += 1
         resp = AskResponse(status="error", message=f"Something went wrong: {type(exc).__name__}. Please retry.",
                            latency_ms=int((time.perf_counter() - started) * 1000), session_id=session.id)
-        _record(resp)
-        return resp, {"exception": repr(exc)}
+        return _finish(resp, masked.text), {"exception": repr(exc)}
 
     resp = _build_response(state, thread_id, run)
     rewritten = state.get("question") if state.get("question") != masked.text else None
@@ -203,9 +216,8 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
     elif cacheable and resp.intent in ("policy", "out_of_scope") and not state.get("errors"):
         get_cache().set(key, resp.model_dump(exclude={"session_id", "standalone_question"}))
     _remember(session, masked.text, state, resp)
-    _record(resp)
     debug = {"state": state} if include_debug else {}
-    return resp, debug
+    return _finish(resp, masked.text, state), debug
 
 
 @traceable(name="benefitiq_approve", run_type="chain")
@@ -223,4 +235,4 @@ def approve(thread_id: str, approved: bool, reviewer: str, note: str | None = No
             METRICS.approvals += 1
         else:
             METRICS.rejections += 1
-    return _build_response(state, thread_id, run)
+    return _finish(_build_response(state, thread_id, run), run.masked_question, state, count=False)

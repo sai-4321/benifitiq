@@ -153,6 +153,28 @@ def render(res: dict) -> None:
     cols[3].metric("Cost", f"${res['cost_usd']:.5f}")
     cols[4].metric("PII masked", sum(res.get("pii_found", {}).values()))
 
+    if res.get("response_id") and status == "completed":
+        rated = st.session_state.get("rated", {})
+        if res["response_id"] in rated:
+            st.caption(f"Thanks for the feedback ({'👍' if rated[res['response_id']] == 'up' else '👎'}).")
+        else:
+            st.caption("Was this answer helpful?")
+            comment = st.text_input("Comment (optional, helps us fix bad answers)", key=f"fb_{res['response_id']}")
+            up, down, _ = st.columns([1, 1, 4])
+            rating = None
+            if up.button("👍", key=f"up_{res['response_id']}"):
+                rating = "up"
+            if down.button("👎", key=f"down_{res['response_id']}"):
+                rating = "down"
+            if rating:
+                _, err = call_api("POST", "/feedback", json={"response_id": res["response_id"], "rating": rating,
+                                                             "comment": comment or None})
+                if err:
+                    st.error(err)
+                else:
+                    st.session_state.setdefault("rated", {})[res["response_id"]] = rating
+                    st.rerun()
+
     with st.expander("What the LLM saw (masked question) and retrieved sources"):
         st.code(res.get("masked_question") or "", language=None)
         if res.get("standalone_question"):

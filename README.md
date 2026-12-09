@@ -270,6 +270,15 @@ python evals/run_eval.py --pause 5    # if Bedrock throttles a new account
 Results are written to `evals/results/` (git-ignored) as a per-question CSV and a summary JSON. The numbers
 depend on your AWS run, so record them from your own `summary_*.json`.
 
+### Feedback loop (thumbs up / down -> new eval cases)
+
+Every answer has a `response_id`. The UI's 👍 / 👎 buttons (with an optional comment) call `POST /feedback`;
+the server looks the answer up by id - the client never re-sends question or answer text - and appends it to
+`data/feedback/feedback.jsonl` with comments PII-masked. `GET /feedback/summary` shows the thumbs-down rate by
+route. `python scripts/export_feedback.py` turns thumbs-down answers into `evals/candidates.jsonl` rows in the
+golden-set format; after a person labels them (expected keywords, route, sources) they move into
+`evals/golden_dataset.jsonl`, so every bad answer becomes a regression test.
+
 ### Latest results (2026-11-24)
 
 Live run on Amazon Bedrock, us-east-1: Claude Sonnet 4.5 (fallback Claude Haiku 4.5), Titan Text Embeddings V2,

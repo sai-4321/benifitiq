@@ -14,10 +14,12 @@ data/synthetic/*
 data/chroma/*
 data/cache/*
 data/bluebutton/*
+data/feedback/*
 !data/**/.gitkeep
 
 # Eval outputs
 evals/results/
+evals/candidates.jsonl
 
 # Editors / OS
 .vscode/

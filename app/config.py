@@ -68,6 +68,7 @@ class Settings(BaseSettings):
     chroma_dir: str = "data/chroma"
     member_db_path: str = "data/synthetic/members.db"
     cache_dir: str = "data/cache"
+    feedback_dir: str = "data/feedback"
     cache_ttl_seconds: int = Field(default=86400, ge=0)
     retrieval_top_k: int = Field(default=5, ge=1, le=20)
     # --- Retrieval quality (BIQ-20) ---
@@ -137,6 +138,10 @@ class Settings(BaseSettings):
     @property
     def cache_path(self) -> Path:
         return self.resolve(self.cache_dir)
+
+    @property
+    def feedback_path(self) -> Path:
+        return self.resolve(self.feedback_dir)
 
     @property
     def bluebutton_token_path(self) -> Path:
