@@ -20,12 +20,15 @@ SAMPLES = [
     ("Does member M1002 need prior authorization for an MRI?", "M1002"),
     ("Member M1003 needs a walker. Does Medicare cover it and does their plan need prior auth?", "M1003"),
     ("Has member M1001 had a mammogram in the last year?", "M1001"),
+    ("Follow-up: what about their deductible?", ""),
 ]
 
 st.set_page_config(page_title="BenefitIQ", page_icon="🩺", layout="wide")
 st.session_state.setdefault("result", None)
 st.session_state.setdefault("question", "")
 st.session_state.setdefault("member_id", "")
+st.session_state.setdefault("session_id", None)   # conversation memory lives on the server, keyed by this id
+st.session_state.setdefault("conversation", [])   # (question, answer) pairs shown on screen
 
 
 def call_api(method: str, path: str, **kwargs):
@@ -71,12 +74,24 @@ with st.sidebar:
     st.header("Demo questions")
     for q, mid in SAMPLES:
         if st.button(q, use_container_width=True):
-            st.session_state.question, st.session_state.member_id = q, mid
+            st.session_state.question = q.removeprefix("Follow-up: ").capitalize() if q.startswith("Follow-up") else q
+            st.session_state.member_id = mid
     st.caption("All member data is synthetic. Policy text is from public Medicare.gov booklets.")
 
 # ---------------- main ----------------
 st.title("🩺 BenefitIQ - Health Plan Benefits & Policy Assistant")
-st.write("Ask a Medicare coverage question, or include a synthetic member ID (M1001-M1050) for plan details.")
+st.write("Ask a Medicare coverage question, or include a synthetic member ID (M1001-M1050) for plan details. "
+         "Follow-up questions remember the conversation.")
+
+if st.session_state.conversation:
+    with st.expander(f"Conversation so far ({len(st.session_state.conversation)} turns)", expanded=False):
+        for q, a in st.session_state.conversation:
+            st.markdown(f"**You:** {q}  \n**BenefitIQ:** {a}")
+    if st.button("🔄 New conversation"):
+        if st.session_state.session_id:
+            call_api("DELETE", f"/sessions/{st.session_state.session_id}")
+        st.session_state.session_id, st.session_state.conversation, st.session_state.result = None, [], None
+        st.rerun()
 
 with st.form("ask_form"):
     question = st.text_area("Question", key="question", height=90)
@@ -89,11 +104,17 @@ if submitted and question.strip():
     payload = {"question": question.strip(), "use_cache": use_cache}
     if member_id.strip():
         payload["member_id"] = member_id.strip().upper()
+    if st.session_state.session_id:
+        payload["session_id"] = st.session_state.session_id
     with st.spinner("Agents working: router -> retriever / MCP lookup -> summarizer ..."):
         data, err = call_api("POST", "/ask", json=payload)
     if err:
         st.error(err)
     st.session_state.result = data
+    if data and data.get("session_id"):
+        st.session_state.session_id = data["session_id"]
+        if data.get("answer"):
+            st.session_state.conversation.append((question.strip(), data["answer"]["answer"]))
 
 
 def render(res: dict) -> None:
@@ -134,6 +155,9 @@ def render(res: dict) -> None:
 
     with st.expander("What the LLM saw (masked question) and retrieved sources"):
         st.code(res.get("masked_question") or "", language=None)
+        if res.get("standalone_question"):
+            st.caption("Follow-up rewritten with the conversation history:")
+            st.code(res["standalone_question"], language=None)
         if res.get("doc_filter"):
             st.caption(f"Metadata filter: searched {', '.join(res['doc_filter'])} booklets")
         for s in res.get("sources_considered", []):

@@ -1,6 +1,7 @@
 """The agents. Each function is one LangGraph node: it receives the shared state and
 returns only the keys it wants to change.
 
+contextualize -> rewrites a follow-up into a standalone question using the chat history (skipped if none)
 router      -> decides the path (policy / member / both / out_of_scope)
 retriever   -> hybrid search over Medicare booklets
 lookup      -> calls MCP tools for the member's plan data
@@ -17,7 +18,7 @@ from langgraph.types import interrupt
 
 from app.agents.claims_intent import claims_query
 from app.agents.mcp_client import ToolCallError, run_member_lookup
-from app.agents.prompts import ROUTER_SYSTEM, SUMMARIZER_SYSTEM
+from app.agents.prompts import CONTEXTUALIZE_SYSTEM, ROUTER_SYSTEM, SUMMARIZER_SYSTEM
 from app.agents.state import AgentState
 from app.config import get_settings
 from app.core.logging_config import get_logger
@@ -25,7 +26,7 @@ from app.core.structured_output import StructuredOutputError, invoke_structured
 from app.llm_factory import get_llm
 from app.rag.filters import infer_categories
 from app.rag.hybrid_retriever import get_retriever
-from app.schemas import AnswerJSON, Citation, RouteDecision
+from app.schemas import AnswerJSON, Citation, RouteDecision, StandaloneQuestion
 
 log = get_logger(__name__)
 
@@ -51,6 +52,30 @@ def heuristic_route(question: str, member_id: str | None) -> RouteDecision:
         member_only = re.search(r"\b(copay|deductible|out-of-pocket|oop|status|active|plan type)\b", q)
         return RouteDecision(intent="member" if member_only else "both", service=service, reason="heuristic")
     return RouteDecision(intent="policy", service=service, reason="heuristic")
+
+
+# ------------------------------------------------------------------ contextualize (BIQ-21)
+def contextualize_node(state: AgentState) -> dict:
+    """Follow-up -> standalone question, so the router, retriever and summarizer don't need the history.
+
+    "What about their deductible?" + history -> "What is the deductible for [MEMBER_ID_1]'s plan?"
+    No history = first question = no LLM call. On any error the original question is used.
+    """
+    question, history = state["question"], state.get("history") or ""
+    if not history:
+        return {"original_question": question}
+    try:
+        result, usage = invoke_structured(
+            get_llm(), CONTEXTUALIZE_SYSTEM, f"<history>\n{history}\n</history>\n\n<question>\n{question}\n</question>",
+            StandaloneQuestion, node="contextualize",
+        )
+        rewritten = result.question.strip() or question
+        log.info("Follow-up rewritten (%d -> %d chars)", len(question), len(rewritten))
+        return {"question": rewritten, "original_question": question, "usage": usage, "trace": ["contextualize"]}
+    except Exception as exc:  # noqa: BLE001 - a failed rewrite must not fail the question
+        log.warning("Contextualize failed, using the question as asked: %s", exc)
+        return {"original_question": question, "errors": [f"contextualize_error: {exc}"[:200]],
+                "trace": ["contextualize"]}
 
 
 # ------------------------------------------------------------------ router

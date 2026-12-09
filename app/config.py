@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     rerank_model_id: str = "cohere.rerank-v3-5:0"
     rerank_region: str = ""                  # empty = AWS_REGION
     rerank_llm_model_id: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
+    # --- Conversation memory (BIQ-21) ---
+    memory_max_turns: int = Field(default=4, ge=0, le=20)        # newest Q/A pairs that may reach the prompt
+    memory_max_tokens: int = Field(default=800, ge=100, le=8000)  # token budget for the history block
+    memory_ttl_seconds: int = Field(default=3600, ge=0)           # idle sessions expire (0 = never)
+    memory_max_sessions: int = Field(default=1000, ge=1)
     hitl_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
     max_json_retries: int = Field(default=2, ge=0, le=5)
     injection_llm_check: bool = False
