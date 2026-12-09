@@ -69,7 +69,8 @@ def _unmask_answer(answer: dict, mapping: dict[str, str]) -> AnswerJSON:
 
 
 def _sources(state: dict) -> list[SourceRef]:
-    return [SourceRef(chunk_id=c["id"], source=c["source"], page=c["page"], score=c.get("rrf_score", 0.0))
+    return [SourceRef(chunk_id=c["id"], source=c["source"], page=c["page"], score=c.get("rrf_score", 0.0),
+                      rerank_score=c.get("rerank_score"), filter_match=c.get("filter_match", True))
             for c in state.get("retrieved") or []]
 
 
@@ -88,6 +89,7 @@ def _build_response(state: dict, thread_id: str, run: PendingRun, *, cached: boo
         masked_question=run.masked_question,
         pii_found=run.pii_counts,
         sources_considered=_sources(state),
+        doc_filter=state.get("doc_filter"),
         cached=cached,
         latency_ms=int((time.perf_counter() - run.started) * 1000),
         input_tokens=usage["input_tokens"],
@@ -131,7 +133,8 @@ def ask(question: str, member_id: str | None = None, *, use_cache: bool = True, 
         return resp, {"blocked_reasons": inj.reasons}
 
     # 3. Cache (only general policy answers are ever stored)
-    key = make_key(masked.text, active_provider_label(), PROMPT_VERSION, s.retrieval_top_k)
+    key = make_key(masked.text, active_provider_label(), PROMPT_VERSION, s.retrieval_top_k,
+                   retrieval=f"filter={s.metadata_filtering}|rerank={s.reranker}")
     if use_cache and not member_id:
         hit = get_cache().get(key)
         if hit:

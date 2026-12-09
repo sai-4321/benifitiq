@@ -52,6 +52,20 @@ def settings():
     return get_settings()
 
 
+@pytest.fixture
+def set_settings(monkeypatch):
+    """Change settings for one test: set_settings(reranker="llm"). Patches the object every module gets from
+    get_settings(), and is undone automatically after the test."""
+
+    def apply(**values):
+        current = get_settings()
+        for key, value in values.items():
+            monkeypatch.setattr(current, key, value)
+        return current
+
+    return apply
+
+
 @pytest.fixture(scope="session")
 def member_db(settings):
     from app.data.synthetic import build_database

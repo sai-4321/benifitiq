@@ -134,8 +134,15 @@ def render(res: dict) -> None:
 
     with st.expander("What the LLM saw (masked question) and retrieved sources"):
         st.code(res.get("masked_question") or "", language=None)
+        if res.get("doc_filter"):
+            st.caption(f"Metadata filter: searched {', '.join(res['doc_filter'])} booklets")
         for s in res.get("sources_considered", []):
-            st.write(f"{s['chunk_id']}  |  {s['source']} p.{s['page']}  |  RRF {s['score']:.4f}")
+            line = f"{s['chunk_id']}  |  {s['source']} p.{s['page']}  |  RRF {s['score']:.4f}"
+            if s.get("rerank_score") is not None:
+                line += f"  |  rerank {s['rerank_score']:.2f}"
+            if not s.get("filter_match", True):
+                line += "  |  (backfill)"
+            st.write(line)
 
     if status == "pending_approval":
         st.divider()

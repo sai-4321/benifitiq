@@ -22,6 +22,7 @@ PROJECT_ROOT = Path(__file__).resolve().parent.parent
 # Everything runs on Amazon Bedrock. "fake" embeddings exist only for tests/CI (no AWS calls).
 EmbeddingProvider = Literal["bedrock", "fake"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR"]
+RerankerName = Literal["none", "bedrock", "llm"]
 TITAN_V2_DIMENSIONS = (256, 512, 1024)
 
 
@@ -69,6 +70,13 @@ class Settings(BaseSettings):
     cache_dir: str = "data/cache"
     cache_ttl_seconds: int = Field(default=86400, ge=0)
     retrieval_top_k: int = Field(default=5, ge=1, le=20)
+    # --- Retrieval quality (BIQ-20) ---
+    metadata_filtering: bool = True          # search only the booklets that fit the question
+    reranker: RerankerName = "none"          # none | bedrock (Cohere Rerank 3.5) | llm (Claude Haiku)
+    rerank_candidates: int = Field(default=15, ge=2, le=50)
+    rerank_model_id: str = "cohere.rerank-v3-5:0"
+    rerank_region: str = ""                  # empty = AWS_REGION
+    rerank_llm_model_id: str = "us.anthropic.claude-haiku-4-5-20251001-v1:0"
     hitl_confidence_threshold: float = Field(default=0.6, ge=0.0, le=1.0)
     max_json_retries: int = Field(default=2, ge=0, le=5)
     injection_llm_check: bool = False
@@ -84,6 +92,11 @@ class Settings(BaseSettings):
         if v not in TITAN_V2_DIMENSIONS:
             raise ValueError(f"must be one of {TITAN_V2_DIMENSIONS} for Titan Text Embeddings V2")
         return v
+
+    @field_validator("reranker", mode="before")
+    @classmethod
+    def _lower_reranker(cls, v: object) -> object:
+        return v.strip().lower() if isinstance(v, str) else v
 
     @field_validator("log_level", mode="before")
     @classmethod

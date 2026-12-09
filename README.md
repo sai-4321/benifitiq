@@ -141,6 +141,17 @@ vector search (Titan embeddings in ChromaDB) finds meaning ("mobility aid" -> wa
 ("Part B", "63 days"). If the embedding call fails, keyword results still come back.
 Production mapping: Amazon OpenSearch Serverless hybrid query, or Bedrock Knowledge Bases.
 
+**Metadata filtering** (`METADATA_FILTERING=true`): each booklet has a category (general handbook, preventive,
+drugs, DME). Keyword rules on the question (plus the router's service) pick the categories to search, and both
+BM25 and the Chroma query (`where={"source": {"$in": [...]}}`) are restricted to them. The handbook is always
+included, and if the filter leaves fewer than `top_k` hits, unfiltered hits are backfilled. A test checks that the
+filter never drops a document the golden set expects.
+
+**Reranking** (`RERANKER=none|bedrock|llm`): the top `RERANK_CANDIDATES` fused chunks are re-scored by a model
+that reads the question and passage together - Cohere Rerank 3.5 through the Bedrock Rerank API, or Claude Haiku
+scoring each passage 0-3. Any reranker error falls back to the RRF order. Compare settings with the eval:
+`RERANKER=none python evals/run_eval.py --no-judge` vs `RERANKER=llm ...` (watch MRR and latency).
+
 ## Member tools (MCP)
 
 Member and plan facts come from an **MCP server** (`app/mcp_server/server.py`), not from free-form SQL. It exposes

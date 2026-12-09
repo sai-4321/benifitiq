@@ -18,8 +18,9 @@ def normalize(text: str) -> str:
     return re.sub(r"\s+", " ", text.strip().lower())
 
 
-def make_key(masked_question: str, provider: str, prompt_version: str, top_k: int) -> str:
-    raw = f"{normalize(masked_question)}|{provider}|{prompt_version}|k={top_k}"
+def make_key(masked_question: str, provider: str, prompt_version: str, top_k: int, retrieval: str = "") -> str:
+    """retrieval = a label for the retrieval settings (filtering/reranker), so changing them misses the cache."""
+    raw = f"{normalize(masked_question)}|{provider}|{prompt_version}|k={top_k}|{retrieval}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 

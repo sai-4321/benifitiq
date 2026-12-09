@@ -49,11 +49,14 @@ class ChromaStore:
             added += len(batch)
         return added
 
-    def query(self, text: str, k: int = 10) -> list[dict]:
+    def query(self, text: str, k: int = 10, where: dict | None = None) -> list[dict]:
+        """where = a Chroma metadata filter, e.g. {"source": {"$in": ["10050-...pdf", "11109-...pdf"]}}."""
         if self.count() == 0:
             return []
+        if where is not None and where.get("source", {}).get("$in") == []:
+            return []  # nothing allowed -> nothing to search
         vector = self.embeddings.embed_query(text)
-        res = self.collection.query(query_embeddings=[vector], n_results=min(k, self.count()))
+        res = self.collection.query(query_embeddings=[vector], n_results=min(k, self.count()), where=where)
         out = []
         for cid, doc, meta, dist in zip(
             res["ids"][0], res["documents"][0], res["metadatas"][0], res["distances"][0], strict=False

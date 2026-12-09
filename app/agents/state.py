@@ -22,6 +22,7 @@ class AgentState(TypedDict, total=False):
 
     # ---- retriever ----
     retrieved: list[dict]
+    doc_filter: list[str] | None  # booklet categories searched (None = all)
 
     # ---- lookup (MCP) ----
     tool_results: dict[str, Any] | None
