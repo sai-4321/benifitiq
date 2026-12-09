@@ -38,6 +38,7 @@ Service = Literal[
 ]
 
 MEMBER_ID_PATTERN = r"^M\d{4}$"
+SESSION_ID_PATTERN = r"^[A-Za-z0-9_-]{8,64}$"
 
 
 # ---------------- LLM output contracts ----------------
@@ -73,6 +74,12 @@ class AnswerJSON(BaseModel):
         return v.strip()
 
 
+class StandaloneQuestion(BaseModel):
+    """What the contextualize step must return."""
+
+    question: str = Field(min_length=1, max_length=2000)
+
+
 class GroundednessVerdict(BaseModel):
     """What the evaluation judge must return."""
 
@@ -90,6 +97,8 @@ class AskRequest(BaseModel):
     question: str = Field(min_length=3, max_length=2000)
     member_id: str | None = Field(default=None, pattern=MEMBER_ID_PATTERN)
     use_cache: bool = True
+    session_id: str | None = Field(default=None, pattern=SESSION_ID_PATTERN,
+                                   description="Send back the session_id from the last answer to ask a follow-up")
 
 
 class ApproveRequest(BaseModel):
@@ -119,6 +128,8 @@ class AskResponse(BaseModel):
     pii_found: dict[str, int] = Field(default_factory=dict)
     sources_considered: list[SourceRef] = Field(default_factory=list)
     doc_filter: list[str] | None = None
+    session_id: str | None = None
+    standalone_question: str | None = None  # masked; set when a follow-up was rewritten using the history
     cached: bool = False
     latency_ms: int = 0
     input_tokens: int = 0

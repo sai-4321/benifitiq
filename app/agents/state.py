@@ -12,8 +12,10 @@ from typing import Annotated, Any, TypedDict
 
 class AgentState(TypedDict, total=False):
     # ---- input (already PII-masked by the API) ----
-    question: str
+    question: str              # standalone question (rewritten by contextualize for follow-ups)
     member_id: str | None
+    history: str               # trimmed, masked conversation history ("" for a first question)
+    original_question: str     # the question exactly as asked (masked)
 
     # ---- router ----
     intent: str  # policy | member | both | out_of_scope
