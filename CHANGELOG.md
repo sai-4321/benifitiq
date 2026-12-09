@@ -5,6 +5,27 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-09 - Sprint 5: Production hardening
+
+### Added
+- Metadata filtering: booklet categories (general / preventive / drugs / DME) chosen from the question and the
+  router's service, applied to BM25 and the Chroma query, with backfill; a test keeps every golden source in
+  scope (BIQ-20, #53)
+- Pluggable reranker `RERANKER=none|bedrock|llm`: Cohere Rerank 3.5 through the Bedrock Rerank API or Claude
+  Haiku scoring, falling back to RRF order on errors (BIQ-20, #53)
+- Multi-turn conversation memory: `session_id`, PII-masked turns with session-wide placeholders, token-budget
+  trimming with key facts, and a `contextualize` node that rewrites follow-ups; `GET/DELETE /sessions/{id}`
+  (BIQ-21, #54)
+- Feedback loop: `response_id` on every answer, `POST /feedback` with masked comments, `GET /feedback/summary`,
+  `scripts/export_feedback.py` to turn thumbs-down answers into eval candidates, UI thumbs (BIQ-22, #55)
+- Role-based tool access (viewer, care_agent, care_manager, supervisor, auditor) enforced in the agent and in
+  the MCP server (default deny); supervisor-only approval; hash-chained audit log with salted member refs and
+  an auditor-only `GET /audit`; UI role picker (BIQ-23, #56)
+
+### Changed
+- Prompt version v1.2 (new contextualize prompt); retrieval settings are part of the cache key
+- `/approve` and `/pending` now require the `supervisor` role (send `X-User-Role: supervisor`)
+
 ## [1.1.0] - 2026-11-24 - Sprint 4: Medicare claims
 
 ### Added
@@ -67,7 +88,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Fixed
 - SQL injection rule no longer blocks plain English such as "select the best plan from the list" (#21)
 
-[Unreleased]: https://github.com/sai-4321/benifitiq/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/sai-4321/benifitiq/compare/v1.2.0...HEAD
+[1.2.0]: https://github.com/sai-4321/benifitiq/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/sai-4321/benifitiq/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/sai-4321/benifitiq/compare/v0.2.0...v1.0.0
 [0.2.0]: https://github.com/sai-4321/benifitiq/compare/v0.1.0...v0.2.0

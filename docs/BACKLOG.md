@@ -30,3 +30,18 @@ Branch names: `feature/BIQ-n-short-name`, `chore/...`, `docs/...`. Commits follo
 | BIQ-14 | Streamlit UI | Chat, citations, "what the LLM saw", supervisor approve/reject |
 | BIQ-15 | Evaluation harness | 44-question golden set; hit@k, MRR, citation accuracy, keyword recall, groundedness judge, latency, cost; CSV/JSON output |
 | BIQ-16 | Docker + release | Dockerfile, docker-compose, CI docker build, full README with architecture and AWS production mapping, CHANGELOG, tag v1.0.0 |
+
+## Sprint 4 - Medicare claims (milestone v1.1.0)
+| ID | Title | Acceptance criteria |
+|---|---|---|
+| BIQ-17 | Blue Button 2.0 OAuth client | Authorization code + PKCE (S256), state check, token exchange/refresh, per-member token store, connect script, offline tests |
+| BIQ-18 | FHIR claims + MCP tool | Paginated ExplanationOfBenefit fetch, minimum-necessary claim lines, typed `get_claims_summary` tool, fixture tests |
+| BIQ-19 | Claims history in the agents | Lookup calls claims for history questions, cited answers with human review, graceful "not connected", PHI spy test |
+
+## Sprint 5 - Production hardening (milestone v1.2.0)
+| ID | Title | Acceptance criteria |
+|---|---|---|
+| BIQ-20 | Metadata filtering + reranking | Category filter on BM25 + Chroma with backfill; reranker none/bedrock/llm with safe fallback; golden-source safety test |
+| BIQ-21 | Multi-turn memory | `session_id`, masked turns, session-wide placeholders, token-budget trimming, contextualize node, session API, PHI spy |
+| BIQ-22 | Feedback loop | `response_id`, `POST /feedback` (masked comments), summary, export of thumbs-down to eval candidates, UI thumbs |
+| BIQ-23 | Role-based access + audit | Role -> tools enforced in agent and MCP server (default deny), supervisor-only approval, hash-chained audit log, auditor endpoint |
