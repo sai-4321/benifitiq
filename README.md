@@ -176,6 +176,8 @@ Try it in any MCP client (e.g. Claude Desktop `claude_desktop_config.json`):
 ```
             START
               |
+         contextualize (follow-ups: rewrite with chat history)
+              |
            router ------------------------------------------------+
    policy /   | member          \ both                             | out_of_scope
           v   v                  v                                 v
@@ -193,6 +195,20 @@ Try it in any MCP client (e.g. Claude Desktop `claude_desktop_config.json`):
 
 `app/pipeline.py` runs the whole request: **mask PII -> injection guard -> cache -> graph -> unmask**. Masking is
 first, so nothing downstream (classifier, Claude, cache, logs, traces) ever sees raw identifiers.
+
+### Conversation memory (follow-up questions)
+
+Every answer returns a `session_id`; send it back with the next question to continue the conversation
+("Does M1001 need prior auth for an MRI?" -> "What about their deductible?").
+
+- **Stored masked:** turns are saved with placeholders only. Placeholders are numbered per session, so M1001 is
+  `[MEMBER_ID_1]` in every turn and a second member becomes `[MEMBER_ID_2]`. The raw member ID stays server-side.
+- **Context trimming:** `build_history()` keeps key facts (member, last service) plus the newest turns that fit
+  `MEMORY_MAX_TURNS` and `MEMORY_MAX_TOKENS`; older turns drop off and long answers are clipped.
+- **contextualize node:** Claude rewrites a follow-up into a standalone question, so routing, retrieval and the
+  answer work exactly as for a first question. No history = no extra LLM call; on error the question is used as asked.
+- Follow-ups never use the response cache. Sessions expire after `MEMORY_TTL_SECONDS` idle;
+  `GET/DELETE /sessions/{id}` show or forget one.
 
 ## Medicare claims history (CMS Blue Button 2.0)
 
@@ -305,7 +321,8 @@ a branch (`feature/BIQ-n-...`), small Conventional Commits, a pull request with 
 ## Known limitations
 
 - Regex PHI masking only catches names after cue words and doesn't detect addresses (production: Comprehend Medical).
-- Pending human reviews and the LangGraph checkpointer are in memory - a restart loses them (production: Postgres).
+- Pending human reviews, the LangGraph checkpointer and chat sessions are in memory - a restart loses them
+  (production: Postgres for the checkpointer, Redis / DynamoDB with TTL for sessions).
 - No authentication on the API; reviewer names are self-reported (production: Cognito / SSO and audit logging).
 - Medicare.gov links always serve the newest edition; `data/raw/manifest.json` records which one an index was built from.
 - Plan values and members are invented for the demo and don't describe any real insurer.

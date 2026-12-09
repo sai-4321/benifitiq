@@ -2,6 +2,8 @@
 
             START
               |
+         contextualize   (follow-ups only: rewrite with history)
+              |
            router ---------------------------------------------+
      policy/  | member         \\ both                           | out_of_scope
            v  v                 v                               v
@@ -21,6 +23,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.graph import END, START, StateGraph
 
 from app.agents.nodes import (
+    contextualize_node,
     human_review_node,
     lookup_node,
     refuse_node,
@@ -41,6 +44,7 @@ def route_after_retriever(state: AgentState) -> str:
 
 def build_graph(checkpointer=None):
     g = StateGraph(AgentState)
+    g.add_node("contextualize", contextualize_node)
     g.add_node("router", router_node)
     g.add_node("retriever", retriever_node)
     g.add_node("lookup", lookup_node)
@@ -48,7 +52,8 @@ def build_graph(checkpointer=None):
     g.add_node("refuse", refuse_node)
     g.add_node("human_review", human_review_node)
 
-    g.add_edge(START, "router")
+    g.add_edge(START, "contextualize")
+    g.add_edge("contextualize", "router")
     g.add_conditional_edges("router", route_after_router,
                             {"retriever": "retriever", "lookup": "lookup", "refuse": "refuse"})
     g.add_conditional_edges("retriever", route_after_retriever, {"lookup": "lookup", "summarizer": "summarizer"})

@@ -5,6 +5,8 @@ POST /ask      - ask a question -> completed answer, blocked, or pending_approva
 POST /approve  - supervisor approves/rejects a pending answer
 GET  /pending  - list paused runs waiting for review
 GET  /metrics  - request counts, cache hits, latency, cost
+GET  /sessions/{id}    - conversation summary (turn count; no text, no IDs)
+DELETE /sessions/{id}  - forget a conversation
 
 Run:  uvicorn app.api.main:app --reload --port 8000     Docs: http://localhost:8000/docs
 The endpoints are plain `def` (not async): FastAPI runs them in a worker thread, which is
@@ -14,15 +16,16 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, HTTPException, Path, Request, Response
 from fastapi.responses import JSONResponse
 
 from app import __version__, pipeline
 from app.config import get_settings
 from app.core.logging_config import get_logger, setup_logging
+from app.core.memory import get_session_store
 from app.core.tracing import setup_tracing
 from app.llm_factory import active_provider_label
-from app.schemas import ApproveRequest, AskRequest, AskResponse
+from app.schemas import SESSION_ID_PATTERN, ApproveRequest, AskRequest, AskResponse
 
 log = get_logger(__name__)
 
@@ -61,7 +64,7 @@ def health() -> dict:
 
 @app.post("/ask", response_model=AskResponse)
 def ask(req: AskRequest) -> AskResponse:
-    resp, _ = pipeline.ask(req.question, req.member_id, use_cache=req.use_cache)
+    resp, _ = pipeline.ask(req.question, req.member_id, use_cache=req.use_cache, session_id=req.session_id)
     return resp
 
 
@@ -82,3 +85,20 @@ def pending() -> list[dict]:
 @app.get("/metrics")
 def metrics() -> dict:
     return pipeline.METRICS.snapshot()
+
+
+SessionId = Path(pattern=SESSION_ID_PATTERN)
+
+
+@app.get("/sessions/{session_id}")
+def get_session(session_id: str = SessionId) -> dict:
+    session = get_session_store().get(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Unknown or expired session.")
+    return session.summary()
+
+
+@app.delete("/sessions/{session_id}", status_code=204)
+def delete_session(session_id: str = SessionId) -> Response:
+    get_session_store().delete(session_id)
+    return Response(status_code=204)
