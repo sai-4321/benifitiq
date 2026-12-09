@@ -5,6 +5,8 @@ POST /ask      - ask a question -> completed answer, blocked, or pending_approva
 POST /approve  - supervisor approves/rejects a pending answer
 GET  /pending  - list paused runs waiting for review
 GET  /metrics  - request counts, cache hits, latency, cost
+POST /feedback         - thumbs up/down (+ comment) on an answer, by response_id
+GET  /feedback/summary - counts and thumbs-down rate
 GET  /sessions/{id}    - conversation summary (turn count; no text, no IDs)
 DELETE /sessions/{id}  - forget a conversation
 
@@ -21,11 +23,12 @@ from fastapi.responses import JSONResponse
 
 from app import __version__, pipeline
 from app.config import get_settings
+from app.core.feedback import RECENT, get_feedback_store
 from app.core.logging_config import get_logger, setup_logging
 from app.core.memory import get_session_store
 from app.core.tracing import setup_tracing
 from app.llm_factory import active_provider_label
-from app.schemas import SESSION_ID_PATTERN, ApproveRequest, AskRequest, AskResponse
+from app.schemas import SESSION_ID_PATTERN, ApproveRequest, AskRequest, AskResponse, FeedbackRequest
 
 log = get_logger(__name__)
 
@@ -102,3 +105,17 @@ def get_session(session_id: str = SessionId) -> dict:
 def delete_session(session_id: str = SessionId) -> Response:
     get_session_store().delete(session_id)
     return Response(status_code=204)
+
+
+@app.post("/feedback", status_code=201)
+def feedback(req: FeedbackRequest) -> dict:
+    record = RECENT.get(req.response_id)
+    if record is None:
+        raise HTTPException(status_code=404, detail="Unknown response_id (too old, or the server restarted).")
+    entry = get_feedback_store().add(record, req.rating, req.comment)
+    return {"feedback_id": entry["feedback_id"], "rating": entry["rating"]}
+
+
+@app.get("/feedback/summary")
+def feedback_summary() -> dict:
+    return get_feedback_store().summary()
