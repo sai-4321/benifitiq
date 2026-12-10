@@ -363,9 +363,9 @@ member questions use synthetic data. Treat these as regression baselines, not pr
 
 ## How this was built
 
-Run like a team project: every change is a ticket ([docs/BACKLOG.md](docs/BACKLOG.md), Issues BIQ-1 to BIQ-23),
+Run like a team project: every change is a ticket ([docs/BACKLOG.md](docs/BACKLOG.md), Issues BIQ-1 to BIQ-25),
 a branch (`feature/BIQ-n-...`), small Conventional Commits, a pull request with the template checklist, green CI
-(ruff + pytest + Docker build), then a squash merge. Five sprints became five releases (v0.1.0 to v1.2.0) - see
+(ruff + pytest + Docker build + a kind Kubernetes deploy), then a squash merge. Six sprints became six releases (v0.1.0 to v1.3.0) - see
 [CHANGELOG.md](CHANGELOG.md). Two real bugs were caught by tests along the way: an over-eager SQL injection rule
 (#21) and a raw member ID leaking into the LLM prompt through tool results (#29).
 
