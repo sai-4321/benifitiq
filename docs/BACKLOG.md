@@ -45,3 +45,11 @@ Branch names: `feature/BIQ-n-short-name`, `chore/...`, `docs/...`. Commits follo
 | BIQ-21 | Multi-turn memory | `session_id`, masked turns, session-wide placeholders, token-budget trimming, contextualize node, session API, PHI spy |
 | BIQ-22 | Feedback loop | `response_id`, `POST /feedback` (masked comments), summary, export of thumbs-down to eval candidates, UI thumbs |
 | BIQ-23 | Role-based access + audit | Role -> tools enforced in agent and MCP server (default deny), supervisor-only approval, hash-chained audit log, auditor endpoint |
+
+## Sprint 6 - Platform (milestone v1.3.0)
+| ID | Title | Acceptance criteria |
+|---|---|---|
+| BIQ-24 | MCP tools to 8+ | 5 new typed read-only tools on synthetic tables; intent rules; role allow-list; citation validation; stdio round trip with 8 plan tools |
+| BIQ-25 | Kubernetes + autoscaling | Kustomize base + kind/EKS overlays; startup/liveness/readiness probes; CPU HPA; PDB; kind deploy + smoke test in CI; no paid AWS resources |
+
+A Bedrock Knowledge Bases retriever was considered for this sprint and dropped: it needs a paid vector store.
