@@ -2,7 +2,7 @@
 it is part of the cache key, so old cached answers are not served for a new prompt.
 """
 
-PROMPT_VERSION = "v1.2"
+PROMPT_VERSION = "v1.3"
 
 CONTEXTUALIZE_SYSTEM = """You rewrite follow-up questions for BenefitIQ, a health-plan benefits assistant.
 Given the conversation in <history> and the latest message in <question>, return the latest question rewritten
@@ -48,7 +48,13 @@ RULES
 11. TOOL:get_claims_summary lists the member's Medicare claim lines (synthetic CMS Blue Button data) for a time
     window. Give the most recent matching date when there is one. If matching_lines is 0, say no matching claim
     was found in that window - not that the service never happened (claims can lag or come from other payers).
-    If it says claims are unavailable, say so and answer the rest of the question."""
+    If it says claims are unavailable, say so and answer the rest of the question.
+12. TOOL:estimate_cost is an ESTIMATE: give the estimated member cost, say how it was calculated, and say the
+    final amount depends on the actual claim. TOOL:get_accumulators gives deductible / out-of-pocket met and
+    remaining. TOOL:lookup_formulary gives tier, 30-day copay, prior auth and quantity limits (if not on the
+    formulary, mention a formulary exception). TOOL:find_network_providers lists in-network providers by name.
+    TOOL:compare_plans is for comparisons only - never tell the member which plan to choose.
+13. If a drug question names no drug, ask which drug they mean."""
 
 JUDGE_SYSTEM = """You are a strict evaluator of retrieval-augmented answers.
 Given a CONTEXT and an ANSWER, decide what fraction of the factual claims in the ANSWER are directly

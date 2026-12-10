@@ -58,8 +58,13 @@ def _parse_result(name: str, result) -> dict:
     raise ToolCallError(f"{name} returned no content")
 
 
+MEMBER_ARG_TOOLS = {"get_accumulators", "estimate_cost"}         # take member_id
+PLAN_ARG_TOOLS = {"find_network_providers", "lookup_formulary"}  # take plan_id
+ALL_PLAN_IDS = ("PLN-001", "PLN-002", "PLN-003", "PLN-004")
+
+
 async def _lookup(member_id: str, service: str | None, claims_args: dict | None = None,
-                  allowed: frozenset[str] = frozenset(ALL_TOOLS)) -> dict:
+                  allowed: frozenset[str] = frozenset(ALL_TOOLS), extras: dict[str, dict] | None = None) -> dict:
     calls: list[dict] = []
     for needed in ("get_member_plan", "get_plan_benefits"):
         if needed not in allowed:
@@ -78,6 +83,27 @@ async def _lookup(member_id: str, service: str | None, claims_args: dict | None 
             prior_auth = None
             if service and "check_prior_auth" in allowed:
                 prior_auth = await call("check_prior_auth", {"plan_id": member["plan_id"], "service": service})
+            # Extra tools (BIQ-24): optional context, so a failure or a missing permission never fails the lookup.
+            extra_results: dict[str, dict] = {}
+            for tool, args in (extras or {}).items():
+                if tool not in allowed:
+                    extra_results[tool] = {"available": False, "reason": "not_permitted"}
+                    calls.append({"tool": tool, "args": args, "error": "not_permitted"})
+                    continue
+                if tool in MEMBER_ARG_TOOLS:
+                    full = {"member_id": member_id, **args}
+                elif tool in PLAN_ARG_TOOLS:
+                    full = {"plan_id": member["plan_id"], **args}
+                elif tool == "compare_plans":
+                    full = {"plan_ids": [member["plan_id"], *(p for p in ALL_PLAN_IDS if p != member["plan_id"])]}
+                else:
+                    continue
+                try:
+                    extra_results[tool] = await call(tool, full)
+                except ToolCallError as exc:
+                    log.warning("Optional tool %s failed: %s", tool, exc)
+                    extra_results[tool] = {"available": False, "reason": "unavailable"}
+                    calls.append({"tool": tool, "args": args, "error": "unavailable"})
             claims = None
             if claims_args is not None and "get_claims_summary" not in allowed:
                 claims = {"available": False, "reason": "not_permitted"}
@@ -92,7 +118,8 @@ async def _lookup(member_id: str, service: str | None, claims_args: dict | None 
                     reason = "not_connected" if "has not connected" in str(exc) else "unavailable"
                     claims = {"available": False, "reason": reason}
                     calls.append({"tool": "get_claims_summary", "args": claims_args, "error": reason})
-    return {"member": member, "benefits": benefits, "prior_auth": prior_auth, "claims": claims, "tool_calls": calls}
+    return {"member": member, "benefits": benefits, "prior_auth": prior_auth, "claims": claims,
+            "extras": extra_results, "tool_calls": calls}
 
 
 def _run_sync(coro):
@@ -107,12 +134,15 @@ def _run_sync(coro):
 
 @traceable(name="mcp_member_lookup", run_type="tool")
 def run_member_lookup(member_id: str, service: str | None = None, timeout: float = 30.0,
-                      claims_args: dict | None = None, allowed_tools: frozenset[str] | None = None) -> dict:
-    """Sync entry point used by the LangGraph lookup node. claims_args (service/months) adds Blue Button claims.
+                      claims_args: dict | None = None, allowed_tools: frozenset[str] | None = None,
+                      extras: dict[str, dict] | None = None) -> dict:
+    """Sync entry point used by the LangGraph lookup node. claims_args (service/months) adds Blue Button claims;
+    extras ({tool: args}, from tool_intent) adds cost / network / formulary / accumulator / compare lookups.
     allowed_tools = the caller's role permissions (None = all tools, for scripts and tests)."""
     allowed = frozenset(ALL_TOOLS) if allowed_tools is None else frozenset(allowed_tools)
     try:
-        return _run_sync(asyncio.wait_for(_lookup(member_id, service, claims_args, allowed), timeout=timeout))
+        return _run_sync(asyncio.wait_for(_lookup(member_id, service, claims_args, allowed, extras),
+                                          timeout=timeout))
     except ToolCallError:
         raise
     except Exception as exc:  # noqa: BLE001
