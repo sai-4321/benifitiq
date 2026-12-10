@@ -1,0 +1,21 @@
+# Non-secret settings (same names as .env.example). Secrets go in the optional "benefitiq-secrets" Secret,
+# or better, come from an IAM role (EKS) / AWS Secrets Manager - never from this file.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: benefitiq-config
+data:
+  AWS_REGION: us-east-1
+  BEDROCK_CHAT_MODEL_ID: us.anthropic.claude-sonnet-4-5-20250929-v1:0
+  BEDROCK_FALLBACK_MODEL_ID: us.anthropic.claude-haiku-4-5-20251001-v1:0
+  EMBEDDING_PROVIDER: bedrock
+  MEMBER_DB_PATH: /app/data/synthetic/members.db
+  CHROMA_DIR: /app/data/chroma
+  CACHE_DIR: /app/data/cache
+  FEEDBACK_DIR: /app/data/feedback
+  AUDIT_DIR: /app/data/audit
+  DEFAULT_ROLE: care_agent
+  METADATA_FILTERING: "true"
+  RERANKER: none
+  LANGSMITH_TRACING: "false"
+  LOG_LEVEL: INFO

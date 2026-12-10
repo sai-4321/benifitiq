@@ -1,0 +1,10 @@
+# Keep at least one API pod running during voluntary disruptions (node upgrades, cluster autoscaler drains).
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: benefitiq-api
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: benefitiq-api

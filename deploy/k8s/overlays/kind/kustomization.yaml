@@ -1,0 +1,22 @@
+# Local / CI cluster (kind): uses the locally built image "benefitiq:ci" and runs fully offline -
+# fake embeddings, no AWS credentials. Policy answers need the vector index and Bedrock, so this
+# overlay proves the platform wiring (probes, services, autoscaling), not answer quality.
+#   docker build -t benefitiq:ci .
+#   kind create cluster && kind load docker-image benefitiq:ci
+#   kubectl apply -k deploy/k8s/overlays/kind
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+images:
+  - name: benefitiq
+    newName: benefitiq
+    newTag: ci
+patches:
+  - target:
+      kind: ConfigMap
+      name: benefitiq-config
+    patch: |-
+      - op: replace
+        path: /data/EMBEDDING_PROVIDER
+        value: fake

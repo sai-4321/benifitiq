@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: benefitiq-api
+spec:
+  selector:
+    app.kubernetes.io/name: benefitiq-api
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+  # Conversation sessions and pending human reviews live in each pod's memory. Client-IP affinity keeps a
+  # user on one pod; production moves that state to Redis / DynamoDB so any pod can serve any request.
+  sessionAffinity: ClientIP

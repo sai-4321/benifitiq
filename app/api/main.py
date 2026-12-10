@@ -1,6 +1,7 @@
 """FastAPI backend.
 
-GET  /health   - is the app ready? (index size, DB present, provider)
+GET  /health   - liveness: is the process up? (index size, DB present, provider)
+GET  /ready    - readiness: 200 only when the member DB is present, else 503
 POST /ask      - ask a question -> completed answer, blocked, or pending_approval
 POST /approve  - supervisor approves/rejects a pending answer
 GET  /pending  - list paused runs waiting for review
@@ -87,6 +88,17 @@ def health() -> dict:
             "embedding_provider": s.embedding_provider, "indexed_chunks": chunks,
             "member_db": s.member_db.exists(), "langsmith_tracing": s.langsmith_tracing,
             "reranker": s.reranker, "default_role": s.default_role}
+
+
+@app.get("/ready")
+def ready() -> JSONResponse:
+    """Kubernetes readiness probe. Unlike /health (liveness), this returns 503 until the pod can serve:
+    the member database must exist. A missing vector index only degrades policy answers, so it is reported
+    but doesn't block traffic."""
+    s = get_settings()
+    checks = {"member_db": s.member_db.exists(), "vector_index": s.chunks_file.exists()}
+    ok = checks["member_db"]
+    return JSONResponse(status_code=200 if ok else 503, content={"ready": ok, "checks": checks})
 
 
 @app.post("/ask", response_model=AskResponse)

@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: benefitiq-ui
+  labels:
+    app.kubernetes.io/name: benefitiq-ui
+spec:
+  replicas: 1
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: benefitiq-ui
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: benefitiq-ui
+    spec:
+      serviceAccountName: benefitiq
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ui
+          image: benefitiq
+          command: ["streamlit", "run", "ui/streamlit_app.py", "--server.port", "8501",
+                    "--server.address", "0.0.0.0", "--server.headless", "true"]
+          env:
+            - name: API_URL
+              value: http://benefitiq-api:8000     # Service name = DNS name inside the namespace
+          ports:
+            - name: http
+              containerPort: 8501
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: 500m, memory: 512Mi}
+          readinessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /_stcore/health, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]

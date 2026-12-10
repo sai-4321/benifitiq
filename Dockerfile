@@ -19,9 +19,9 @@ COPY evals ./evals
 COPY ui ./ui
 COPY pyproject.toml .
 
-# Run as a non-root user (security best practice).
-RUN useradd --create-home appuser && mkdir -p /app/data && chown -R appuser /app
-USER appuser
+# Run as a non-root user (security best practice). Numeric UID so Kubernetes can verify runAsNonRoot.
+RUN useradd --create-home --uid 1000 appuser && mkdir -p /app/data && chown -R appuser /app
+USER 1000
 
 EXPOSE 8000 8501
 
