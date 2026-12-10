@@ -1,0 +1,26 @@
+# Internal Application Load Balancer (AWS Load Balancer Controller). Internal = reachable only inside the
+# company network/VPC, which is what a care-team tool handling member data should be.
+# Only the UI is exposed. The API stays a ClusterIP Service: the UI calls it inside the cluster, so nothing
+# outside the cluster can call /ask, /approve or /audit directly.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: benefitiq
+  annotations:
+    alb.ingress.kubernetes.io/scheme: internal
+    alb.ingress.kubernetes.io/target-type: ip
+    alb.ingress.kubernetes.io/healthcheck-path: /_stcore/health
+    alb.ingress.kubernetes.io/listen-ports: '[{"HTTPS":443}]'
+    alb.ingress.kubernetes.io/certificate-arn: arn:aws:acm:us-east-1:<ACCOUNT_ID>:certificate/<CERT_ID>
+spec:
+  ingressClassName: alb
+  rules:
+    - http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: benefitiq-ui
+                port:
+                  number: 8501
