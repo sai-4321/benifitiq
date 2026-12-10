@@ -1,0 +1,23 @@
+# Base manifests for BenefitIQ on Kubernetes. Apply an overlay, not the base:
+#   kubectl apply -k deploy/k8s/overlays/kind     (local / CI cluster, offline: fake embeddings)
+#   kubectl apply -k deploy/k8s/overlays/eks      (Amazon EKS example: ECR image + IAM role for Bedrock)
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: benefitiq
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: benefitiq
+    includeSelectors: false
+resources:
+  - namespace.yaml
+  - serviceaccount.yaml
+  - configmap.yaml
+  - api-deployment.yaml
+  - api-service.yaml
+  - api-hpa.yaml
+  - api-pdb.yaml
+  - ui-deployment.yaml
+  - ui-service.yaml
+images:
+  - name: benefitiq
+    newTag: latest
