@@ -5,6 +5,28 @@ versions follow [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-10 - Sprint 6: Platform
+
+### Added
+- Five new typed, read-only MCP tools - nine in total: `get_accumulators`, `estimate_cost`,
+  `find_network_providers`, `lookup_formulary`, `compare_plans`, on new synthetic tables (service costs, provider
+  network, formulary, accumulators); keyword intent rules so the lookup agent calls them; citations validated;
+  `care_agent` allow-list covers all eight plan tools (BIQ-24, #60)
+- Kubernetes manifests (Kustomize base + kind and EKS overlays): API/UI Deployments with startup, liveness and
+  readiness probes, CPU HorizontalPodAutoscaler (1-4 pods), PodDisruptionBudget, non-root locked-down
+  containers, IRSA and internal ALB in the EKS example; `docs/KUBERNETES.md` (BIQ-25, #61)
+- `GET /ready` readiness endpoint (503 until the member DB exists)
+- CI job `k8s-kind`: deploys to a throwaway kind cluster and smoke-tests probes, Services, guardrails, the audit
+  log and the HPA on every pull request (BIQ-25, #61)
+
+### Changed
+- Prompt version v1.3 (cost estimates, formulary, network and comparison rules)
+- Docker image runs as numeric user 1000 so Kubernetes can enforce `runAsNonRoot`
+
+### Fixed
+- README Claude Desktop example now sets `BENEFITIQ_ALLOWED_TOOLS` (required since the default-deny change in
+  #56) (#60)
+
 ## [1.2.0] - 2026-12-09 - Sprint 5: Production hardening
 
 ### Added
@@ -88,7 +110,8 @@ versions follow [Semantic Versioning](https://semver.org/).
 ### Fixed
 - SQL injection rule no longer blocks plain English such as "select the best plan from the list" (#21)
 
-[Unreleased]: https://github.com/sai-4321/benifitiq/compare/v1.2.0...HEAD
+[Unreleased]: https://github.com/sai-4321/benifitiq/compare/v1.3.0...HEAD
+[1.3.0]: https://github.com/sai-4321/benifitiq/compare/v1.2.0...v1.3.0
 [1.2.0]: https://github.com/sai-4321/benifitiq/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/sai-4321/benifitiq/compare/v1.0.0...v1.1.0
 [1.0.0]: https://github.com/sai-4321/benifitiq/compare/v0.2.0...v1.0.0
