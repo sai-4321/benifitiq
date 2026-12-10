@@ -2,8 +2,8 @@
 
     role          member tools                                   claims history   approve   read audit log
     viewer        -                                              -                -         -
-    care_agent    get_member_plan, get_plan_benefits,            -                -         -
-                  check_prior_auth
+    care_agent    plan, benefits, prior auth, accumulators,      -                -         -
+                  cost estimate, network, formulary, compare
     care_manager  same as care_agent                             yes              -         -
     supervisor    same as care_agent                             yes              yes       -
     auditor       -                                              -                -         yes
@@ -30,7 +30,8 @@ Role = Literal["viewer", "care_agent", "care_manager", "supervisor", "auditor"]
 ROLES: tuple[str, ...] = get_args(Role)
 Action = Literal["approve", "read_audit"]
 
-PLAN_TOOLS = ("get_member_plan", "get_plan_benefits", "check_prior_auth")
+PLAN_TOOLS = ("get_member_plan", "get_plan_benefits", "check_prior_auth", "get_accumulators", "estimate_cost",
+              "find_network_providers", "lookup_formulary", "compare_plans")
 CLAIMS_TOOL = "get_claims_summary"
 ALL_TOOLS = (*PLAN_TOOLS, CLAIMS_TOOL)
 
