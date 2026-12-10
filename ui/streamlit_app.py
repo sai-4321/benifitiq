@@ -21,6 +21,9 @@ SAMPLES = [
     ("Does member M1002 need prior authorization for an MRI?", "M1002"),
     ("Member M1003 needs a walker. Does Medicare cover it and does their plan need prior auth?", "M1003"),
     ("Has member M1001 had a mammogram in the last year?", "M1001"),
+    ("How much will member M1002 pay for an MRI, and how much deductible is left?", "M1002"),
+    ("Is Ozempic covered for member M1003, and what tier is it?", "M1003"),
+    ("Find an in-network cardiologist in Plano for member M1002", "M1002"),
     ("Follow-up: what about their deductible?", ""),
 ]
 

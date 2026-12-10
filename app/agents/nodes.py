@@ -20,6 +20,7 @@ from app.agents.claims_intent import claims_query
 from app.agents.mcp_client import ToolAccessDenied, ToolCallError, run_member_lookup
 from app.agents.prompts import CONTEXTUALIZE_SYSTEM, ROUTER_SYSTEM, SUMMARIZER_SYSTEM
 from app.agents.state import AgentState
+from app.agents.tool_intent import plan_extra_tools
 from app.config import get_settings
 from app.core.logging_config import get_logger
 from app.core.structured_output import StructuredOutputError, invoke_structured
@@ -93,8 +94,9 @@ def router_node(state: AgentState) -> dict:
         decision, usage, errors = heuristic_route(question, member_id), [], [f"router_fallback: {exc}"[:200]]
     # A member's claims-history question ("Has [MEMBER_ID_1] had a mammogram?") reads like a policy question,
     # but answering it needs the member lookup. Upgrade policy -> both so the lookup agent runs too.
-    if member_id and decision.intent == "policy" and claims_query(question)[0]:
-        reason = (decision.reason + " (+claims history)")[:300]
+    # The same holds for cost, deductible, drug, network and plan-comparison questions about a member (BIQ-24).
+    if member_id and decision.intent == "policy" and (claims_query(question)[0] or plan_extra_tools(question)):
+        reason = (decision.reason + " (+member lookup)")[:300]
         decision = decision.model_copy(update={"intent": "both", "reason": reason})
     log.info("Route -> %s (service=%s)", decision.intent, decision.service)
     return {"intent": decision.intent, "service": decision.service, "route_reason": decision.reason,
@@ -126,8 +128,10 @@ def lookup_node(state: AgentState) -> dict:
         if wants_claims:
             claims_args = {"months": months, **({"service": claims_service} if claims_service else {})}
         allowed = state.get("allowed_tools")
+        extras = plan_extra_tools(state.get("question", ""), state.get("service"))
         results = run_member_lookup(member_id, state.get("service"), claims_args=claims_args,
-                                    allowed_tools=frozenset(allowed) if allowed is not None else None)
+                                    allowed_tools=frozenset(allowed) if allowed is not None else None,
+                                    extras=extras or None)
         denied = [f"access_denied: {c['tool']}" for c in results.get("tool_calls", [])
                   if c.get("error") == "not_permitted"]
         return {"tool_results": results, "tool_error": None, "errors": denied, "trace": ["lookup"]}
@@ -166,6 +170,13 @@ def _format_member_data(state: AgentState) -> str:
     }
     if results.get("prior_auth"):
         view["TOOL:check_prior_auth"] = results["prior_auth"]
+    for tool, data in (results.get("extras") or {}).items():
+        if data.get("available") is False:
+            view[f"TOOL:{tool}"] = {"available": False, "note": (
+                "The caller's role is not allowed to use this lookup." if data.get("reason") == "not_permitted"
+                else "This lookup is temporarily unavailable.")}
+        else:
+            view[f"TOOL:{tool}"] = {k: v for k, v in data.items() if k != "member_id"}
     claims = results.get("claims")
     if claims is not None:
         if claims.get("available"):
@@ -192,6 +203,8 @@ def validate_citations(answer: AnswerJSON, state: AgentState) -> tuple[AnswerJSO
             tool_ids.add("TOOL:check_prior_auth")
         if (state["tool_results"].get("claims") or {}).get("available"):
             tool_ids.add("TOOL:get_claims_summary")
+        tool_ids |= {f"TOOL:{t}" for t, d in (state["tool_results"].get("extras") or {}).items()
+                     if d.get("available") is not False}
     kept: list[Citation] = []
     dropped = 0
     for cit in answer.citations:
