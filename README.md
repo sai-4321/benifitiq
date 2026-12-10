@@ -50,7 +50,7 @@ flowchart LR
 | Reliability | Pydantic v2 contracts, validate-and-retry JSON, tenacity, botocore adaptive retries, model fallback, diskcache |
 | Safety | PII/PHI masking, prompt-injection rules + Claude classifier, minimum-necessary tool data |
 | Observability | LangSmith tracing (redacted inputs), token + cost accounting, `/metrics` |
-| Serving | FastAPI, Streamlit, Docker, docker-compose |
+| Serving | FastAPI, Streamlit, Docker, docker-compose, Kubernetes (Kustomize, HPA, probes; tested on kind in CI) |
 | Quality | pytest (offline: Bedrock stubbed, fake LLM), ruff, GitHub Actions CI, 44-question eval harness |
 
 ## Quick start (Windows PowerShell)
@@ -76,6 +76,11 @@ streamlit run ui/streamlit_app.py        # terminal 2  (http://localhost:8501)
 ```
 
 Or with Docker: `docker compose up --build` (after the download / generate / ingest steps, which fill `./data`).
+
+Or on Kubernetes: `kubectl apply -k deploy/k8s/overlays/kind` - API and UI Deployments with startup /
+liveness / readiness probes, a CPU HorizontalPodAutoscaler (1-4 pods) and a PodDisruptionBudget. CI deploys it to
+a throwaway kind cluster on every PR; see [docs/KUBERNETES.md](docs/KUBERNETES.md) (EKS mapping included, no paid
+resources created).
 
 Run the tests (no AWS needed): `pytest` - and the evaluation: `python evals/run_eval.py`.
 
@@ -353,7 +358,7 @@ member questions use synthetic data. Treat these as regression baselines, not pr
 | Role headers + JSONL hash-chained audit log | Cognito / SSO JWT claims + CloudWatch Logs / S3 Object Lock, CloudTrail |
 | Feedback JSONL | DynamoDB or S3 + Athena, plus LangSmith feedback on each trace |
 | LangSmith | LangSmith plus CloudWatch metrics and Bedrock model-invocation logging |
-| docker-compose | ECS / EKS, image in Amazon ECR, deployed by the CI/CD pipeline |
+| docker-compose / kind | Amazon EKS with the `deploy/k8s/overlays/eks` manifests: image in ECR, IRSA for Bedrock, internal ALB, HPA + Karpenter |
 | Synthetic data | Real PHI only on HIPAA-eligible services under a signed AWS BAA |
 
 ## How this was built
