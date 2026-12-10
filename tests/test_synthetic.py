@@ -6,7 +6,15 @@ import sqlite3
 
 import pytest
 
-from app.data.synthetic import NUM_MEMBERS, PLANS, PRIOR_AUTH, build_database
+from app.data.synthetic import (
+    NUM_MEMBERS,
+    PLANS,
+    PRIOR_AUTH,
+    PROVIDERS_PER_SPECIALTY,
+    SERVICE_COSTS,
+    SPECIALTIES,
+    build_database,
+)
 
 
 @pytest.fixture
@@ -21,7 +29,9 @@ def db(tmp_path):
 
 def test_counts(db):
     con, counts, _ = db
-    assert counts == {"plans": 4, "members": NUM_MEMBERS, "prior_auth_rules": len(PRIOR_AUTH) * len(PLANS)}
+    assert counts == {"plans": 4, "members": NUM_MEMBERS, "prior_auth_rules": len(PRIOR_AUTH) * len(PLANS),
+                      "service_costs": len(SERVICE_COSTS), "providers": len(SPECIALTIES) * PROVIDERS_PER_SPECIALTY * 4,
+                      "formulary": 43, "accumulators": NUM_MEMBERS}
     assert con.execute("SELECT COUNT(*) FROM members").fetchone()[0] == NUM_MEMBERS
 
 
@@ -35,7 +45,7 @@ def test_documented_sample_ids(db):
 
 def test_every_row_is_flagged_synthetic(db):
     con, _, _ = db
-    for table in ("plans", "members", "prior_auth_rules"):
+    for table in ("plans", "members", "prior_auth_rules", "service_costs", "providers", "formulary", "accumulators"):
         assert con.execute(f"SELECT MIN(synthetic) FROM {table}").fetchone()[0] == 1
 
 
