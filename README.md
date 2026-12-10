@@ -136,7 +136,7 @@ Each request carries a role (`X-User-Role`, default `DEFAULT_ROLE`) and a user (
 | Role | Member plan tools | Claims history | Approve answers | Read audit log |
 |---|---|---|---|---|
 | viewer | - | - | - | - |
-| care_agent | yes | - | - | - |
+| care_agent | yes (8 plan tools) | - | - | - |
 | care_manager | yes | yes | - | - |
 | supervisor | yes | yes | yes | - |
 | auditor | - | - | - | yes |
@@ -177,21 +177,34 @@ scoring each passage 0-3. Any reranker error falls back to the RRF order. Compar
 ## Member tools (MCP)
 
 Member and plan facts come from an **MCP server** (`app/mcp_server/server.py`), not from free-form SQL. It exposes
-four typed, read-only tools:
+nine typed, read-only tools:
 
 | Tool | Input (validated before running) | Returns |
 |---|---|---|
 | `get_member_plan` | `member_id` matching `^M\d{4}$` | plan ID/name/type, coverage start, status - no names, DOB or phone |
 | `get_plan_benefits` | `plan_id` matching `^PLN-\d{3}$` | deductible, copays, OOP max, coinsurance, referral rule |
 | `check_prior_auth` | `plan_id` + `service` from a fixed list | whether prior authorization is required, with notes |
+| `get_accumulators` | `member_id` | deductible and out-of-pocket met / remaining this plan year |
+| `estimate_cost` | `member_id` + `service` from a fixed list | estimated member cost (copay, or remaining deductible + coinsurance, capped by OOP left) |
+| `find_network_providers` | `plan_id` + `specialty` from a fixed list, optional `city`, `limit` 1-10 | in-network providers, accepting new patients first |
+| `lookup_formulary` | `plan_id` + `drug_name` (letters/digits, 3-40 chars) | on formulary?, tier, 30-day copay, prior auth, quantity limit |
+| `compare_plans` | `plan_ids`: 2-4 plan IDs | side-by-side cost-sharing |
 | `get_claims_summary` | `member_id`, optional `service` (e.g. "mammogram"), `months` 1-60 | recent Medicare claim lines from **CMS Blue Button 2.0** (synthetic sandbox): date, claim type, code, description - no amounts, NPIs or diagnoses. Needs the member to be connected: [docs/BLUE_BUTTON_SETUP.md](docs/BLUE_BUTTON_SETUP.md) |
+
+The lookup agent always calls the plan tools; `app/agents/tool_intent.py` adds the cost, accumulator, formulary,
+network and comparison tools only when the question asks for them (keyword rules, so the LLM never chooses on its
+own which member data to read). Each role's allow-list covers these tools (see the access table).
 
 Try it in any MCP client (e.g. Claude Desktop `claude_desktop_config.json`):
 
 ```json
 {"mcpServers": {"benefitiq": {"command": "python", "args": ["-m", "app.mcp_server.server"],
-  "cwd": "C:/path/to/benifitiq"}}}
+  "cwd": "C:/path/to/benifitiq",
+  "env": {"BENEFITIQ_ALLOWED_TOOLS": "get_member_plan,get_plan_benefits,check_prior_auth"}}}}
 ```
+
+`BENEFITIQ_ALLOWED_TOOLS` is required: without it the server allows no tools (default deny). List only the
+tools that client needs, or `*` for all of them on your own machine.
 
 ## Agents (LangGraph)
 
